@@ -1,0 +1,100 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>Cincinnati AI Jobs Bar Chart Race</title></head><body><div class="viz-root" id="cinci-ai-race" style="max-width:860px;font-family:Arial,Helvetica,sans-serif">
+<style>
+.viz-root{--surface-1:#ffffff;--text-primary:#191919;--text-secondary:#666666;--grid:#e5e5e5;background:var(--surface-1);color:var(--text-primary);padding:8px}
+.viz-root h3{margin:0 0 2px;font-size:16px}
+.viz-root .sub{margin:0 0 6px;font-size:12px;color:var(--text-secondary)}
+.viz-root button{font:12px Arial;padding:4px 10px;border:1px solid #bbb;border-radius:4px;background:#f5f5f5;cursor:pointer}
+.viz-root .src{font-size:11px;color:var(--text-secondary);margin-top:4px}
+</style>
+<h3>Cincinnati Metro Jobs by Industry, Indexed to 2019 (2019 = 100), 2019–2025</h3>
+<p class="sub">Annual average employment. Numbers are the index value. A bar past the dashed 100 line means more jobs than in 2019. ChatGPT launched publicly on Nov. 30, 2022. <button class="replay">▶ Replay</button></p>
+<div class="plot"></div>
+<p class="src">Source: U.S. Bureau of Labor Statistics, Current Employment Statistics, via FRED (Federal Reserve Bank of St. Louis).</p>
+</div>
+<script type="module">
+import * as d3 from "https://cdn.jsdelivr.net/npm/d3@7/+esm";
+const rows = [{"name": "Total nonfarm (all jobs)", "year": 2019, "jobs": 1121.8, "value": 100.0}, {"name": "Total nonfarm (all jobs)", "year": 2020, "jobs": 1059.8, "value": 94.4732}, {"name": "Total nonfarm (all jobs)", "year": 2021, "jobs": 1096.5, "value": 97.7447}, {"name": "Total nonfarm (all jobs)", "year": 2022, "jobs": 1136.3, "value": 101.2926}, {"name": "Total nonfarm (all jobs)", "year": 2023, "jobs": 1157.0, "value": 103.1378}, {"name": "Total nonfarm (all jobs)", "year": 2024, "jobs": 1162.9, "value": 103.6638}, {"name": "Total nonfarm (all jobs)", "year": 2025, "jobs": 1168.0, "value": 104.1184}, {"name": "Information", "year": 2019, "jobs": 13.6, "value": 100.0}, {"name": "Information", "year": 2020, "jobs": 13.2, "value": 97.0588}, {"name": "Information", "year": 2021, "jobs": 13.5, "value": 99.2647}, {"name": "Information", "year": 2022, "jobs": 13.7, "value": 100.7353}, {"name": "Information", "year": 2023, "jobs": 14.0, "value": 102.9412}, {"name": "Information", "year": 2024, "jobs": 13.7, "value": 100.7353}, {"name": "Information", "year": 2025, "jobs": 13.7, "value": 100.7353}, {"name": "Financial activities", "year": 2019, "jobs": 74.4, "value": 100.0}, {"name": "Financial activities", "year": 2020, "jobs": 74.6, "value": 100.2688}, {"name": "Financial activities", "year": 2021, "jobs": 76.0, "value": 102.1505}, {"name": "Financial activities", "year": 2022, "jobs": 77.6, "value": 104.3011}, {"name": "Financial activities", "year": 2023, "jobs": 79.1, "value": 106.3172}, {"name": "Financial activities", "year": 2024, "jobs": 78.9, "value": 106.0484}, {"name": "Financial activities", "year": 2025, "jobs": 78.6, "value": 105.6452}, {"name": "Professional, scientific & technical services", "year": 2019, "jobs": 64.6, "value": 100.0}, {"name": "Professional, scientific & technical services", "year": 2020, "jobs": 62.7, "value": 97.0588}, {"name": "Professional, scientific & technical services", "year": 2021, "jobs": 64.2, "value": 99.3808}, {"name": "Professional, scientific & technical services", "year": 2022, "jobs": 67.3, "value": 104.1796}, {"name": "Professional, scientific & technical services", "year": 2023, "jobs": 68.1, "value": 105.418}, {"name": "Professional, scientific & technical services", "year": 2024, "jobs": 67.6, "value": 104.644}, {"name": "Professional, scientific & technical services", "year": 2025, "jobs": 67.8, "value": 104.9536}, {"name": "Employment services (temp & staffing)", "year": 2019, "jobs": 30.5, "value": 100.0}, {"name": "Employment services (temp & staffing)", "year": 2020, "jobs": 28.0, "value": 91.8033}, {"name": "Employment services (temp & staffing)", "year": 2021, "jobs": 33.5, "value": 109.8361}, {"name": "Employment services (temp & staffing)", "year": 2022, "jobs": 38.2, "value": 125.2459}, {"name": "Employment services (temp & staffing)", "year": 2023, "jobs": 33.7, "value": 110.4918}, {"name": "Employment services (temp & staffing)", "year": 2024, "jobs": 28.7, "value": 94.0984}, {"name": "Employment services (temp & staffing)", "year": 2025, "jobs": 28.7, "value": 94.0984}];                       // [{name, year, value(index), jobs}]
+const root = document.getElementById("cinci-ai-race");
+// Same structure as Mike Bostock's Bar Chart Race; slowed down because there are only 7 years
+const k = 10;                                // interpolated frames between each pair of years
+const duration = window.RACE_DURATION ?? 400; // ms per frame -> about 4 s per year (original is 250 ms)
+const W = 840, barSize = 52, n = 5, m = {top: 30, right: 150, bottom: 6, left: 10};
+const H = m.top + barSize * n + m.bottom;
+const names = [...new Set(rows.map(d => d.name))];
+const color = d3.scaleOrdinal(names, ["#6f6f6f", "#257de0", "#f47230", "#00b894", "#f2a600"]); // total = neutral gray, then fixed series order
+const years = [...new Set(rows.map(d => d.year))].sort();
+const byYear = new Map(years.map(y => [y, new Map(rows.filter(d => d.year === y).map(d => [d.name, d]))]));
+function rank(get) {
+  const data = names.map(name => ({name, value: get(name)}));
+  data.sort((a, b) => d3.descending(a.value, b.value));
+  data.forEach((d, i) => d.rank = i);
+  return data;
+}
+const keyframes = [];
+for (const [ya, yb] of d3.pairs(years)) {
+  const a = byYear.get(ya), b = byYear.get(yb);
+  for (let i = 0; i < k; ++i) {
+    const t = i / k;
+    keyframes.push([ya + (yb - ya) * t, rank(nm => a.get(nm).value * (1 - t) + b.get(nm).value * t)]);
+  }
+}
+keyframes.push([years.at(-1), rank(nm => byYear.get(years.at(-1)).get(nm).value)]);
+const nameframes = d3.groups(keyframes.flatMap(([, data]) => data), d => d.name);
+const prev = new Map(nameframes.flatMap(([, data]) => d3.pairs(data, (a, b) => [b, a])));
+const next = new Map(nameframes.flatMap(([, data]) => d3.pairs(data)));
+// Fixed x domain starting at zero, so bar lengths stay honest from frame to frame
+const x = d3.scaleLinear([0, Math.ceil(d3.max(rows, d => d.value) / 10) * 10 + 10], [m.left, W - m.right]);
+const y = d3.scaleBand().domain(d3.range(n + 1)).rangeRound([m.top, m.top + barSize * (n + 1 + 0.1)]).padding(0.12);
+const fmtIdx = d3.format(".1f");
+
+function draw() {
+  root.querySelector(".plot").innerHTML = "";
+  const svg = d3.select(root.querySelector(".plot")).append("svg").attr("viewBox", [0, 0, W, H]).attr("width", "100%")
+    .attr("role", "img").attr("aria-label", "Animated bar chart race of Cincinnati metro jobs by industry, indexed to 2019");
+  // axis + 2019 reference line
+  const gAxis = svg.append("g").attr("transform", `translate(0,${m.top})`)
+    .call(d3.axisTop(x).ticks(7).tickSizeOuter(0).tickSizeInner(-barSize * n))
+    .call(g => g.select(".domain").remove())
+    .call(g => g.selectAll(".tick line").attr("stroke", "#e5e5e5"))
+    .call(g => g.selectAll(".tick text").attr("fill", "#666").attr("font-size", 11));
+  let bar = svg.append("g").selectAll("rect");
+  let label = svg.append("g").style("font-size", "13px").selectAll("text");
+  let nameLab = svg.append("g").style("font-size", "13px").style("font-weight", "700").selectAll("text");
+  svg.append("line").attr("x1", x(100)).attr("x2", x(100)).attr("y1", m.top).attr("y2", H - m.bottom)
+    .attr("stroke", "#191919").attr("stroke-opacity", 0.55).attr("stroke-dasharray", "4 3").attr("stroke-width", 1.5);
+
+  const ticker = svg.append("text").attr("x", W - 12).attr("y", m.top + barSize * (n - 0.35))
+    .attr("text-anchor", "end").attr("font-size", 44).attr("font-weight", 700).attr("fill", "#191919").attr("opacity", 0.8);
+  const tip = svg.append("title");
+  return async function () {
+    for (const [year, data] of keyframes) {
+      const t = svg.transition().duration(duration).ease(d3.easeLinear);
+      bar = bar.data(data, d => d.name).join(
+        enter => enter.append("rect").attr("fill", d => color(d.name)).attr("rx", 3).attr("height", y.bandwidth())
+          .attr("x", x(0)).attr("y", d => y((prev.get(d) || d).rank)).attr("width", d => x((prev.get(d) || d).value) - x(0)),
+        update => update,
+        exit => exit.transition(t).remove())
+        .call(b => b.transition(t).attr("y", d => y(d.rank)).attr("width", d => x(d.value) - x(0)));
+      nameLab = nameLab.data(data, d => d.name).join(
+        enter => enter.append("text").attr("x", x(0) + 8).attr("y", d => y((prev.get(d) || d).rank) + y.bandwidth() / 2)
+          .attr("dy", "0.35em").attr("fill", d => ["#f2a600", "#00b894"].includes(color(d.name)) ? "#191919" : "#ffffff").text(d => d.name),
+        update => update, exit => exit.transition(t).remove())
+        .call(l => l.transition(t).attr("y", d => y(d.rank) + y.bandwidth() / 2));
+      label = label.data(data, d => d.name).join(
+        enter => enter.append("text").attr("transform", d => `translate(${x((prev.get(d) || d).value)},${y((prev.get(d) || d).rank) + y.bandwidth() / 2})`)
+          .attr("x", 6).attr("dy", "0.35em").attr("fill", "#191919"),
+        update => update, exit => exit.transition(t).remove())
+        .call(l => l.transition(t).attr("transform", d => `translate(${x(d.value)},${y(d.rank) + y.bandwidth() / 2})`)
+          .tween("text", function (d) {
+            const i = d3.interpolateNumber((prev.get(d) || d).value, d.value);
+            return function (tt) { this.textContent = fmtIdx(i(tt)); };
+          }));
+      ticker.text(Math.floor(year));
+      try { await t.end(); } catch { return; }   // stops cleanly if Replay interrupts the race
+    }
+  };
+}
+let play = draw(); play();
+root.querySelector(".replay").onclick = () => { play = draw(); play(); };
+</script>
+</body></html>
